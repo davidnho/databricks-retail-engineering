@@ -1,51 +1,17 @@
 # Databricks notebook source
+# MAGIC %md
+# MAGIC # 03 — Gold analytics
 # COMMAND ----------
-# Retail Medallion Pipeline - Gold business aggregates
-
+CATALOG="retail_lakehouse"
 from pyspark.sql import functions as F
-
-CATALOG = "workspace"
-SCHEMA = "retail_demo"
-SILVER = f"{CATALOG}.{SCHEMA}.silver_transactions"
-GOLD_PRODUCT = f"{CATALOG}.{SCHEMA}.gold_product_sales"
-GOLD_MONTHLY = f"{CATALOG}.{SCHEMA}.gold_monthly_sales"
-
-silver_df = spark.table(SILVER)
-
-product_sales = (
-    silver_df
-    .groupBy("product", "category")
-    .agg(
-        F.sum("quantity").alias("units_sold"),
-        F.round(F.sum("total_amount"), 2).alias("total_revenue"),
-        F.countDistinct("transaction_id").alias("transaction_count")
-    )
-    .orderBy(F.desc("total_revenue"))
-)
-
-monthly_sales = (
-    silver_df
-    .withColumn("sales_month", F.date_format("transaction_date", "yyyy-MM"))
-    .groupBy("sales_month")
-    .agg(
-        F.round(F.sum("total_amount"), 2).alias("monthly_revenue"),
-        F.countDistinct("transaction_id").alias("total_transactions")
-    )
-    .orderBy("sales_month")
-)
-
-for dataframe, table_name in [
-    (product_sales, GOLD_PRODUCT),
-    (monthly_sales, GOLD_MONTHLY),
-]:
-    (dataframe.write
-        .format("delta")
-        .mode("overwrite")
-        .option("overwriteSchema", "true")
-        .saveAsTable(table_name))
-
-print("Gold tables created:")
-print(GOLD_PRODUCT)
-print(GOLD_MONTHLY)
-display(spark.table(GOLD_PRODUCT))
-display(spark.table(GOLD_MONTHLY))
+d=spark.table(f"{CATALOG}.silver.order_details")
+sales=d.filter(F.col("status").isin("COMPLETED","SHIPPED"))
+daily=sales.groupBy("order_date").agg(F.sum("gross_sales").alias("revenue"),F.countDistinct("order_id").alias("order_count"),F.sum("quantity").alias("units_sold"),F.sum("gross_profit").alias("gross_profit")).withColumn("average_order_value",F.round(F.col("revenue")/F.col("order_count"),2))
+products=sales.groupBy("product_id","product_name","category").agg(F.sum("gross_sales").alias("revenue"),F.sum("quantity").alias("units_sold"),F.sum("gross_profit").alias("gross_profit"),F.countDistinct("order_id").alias("order_count"))
+customers=sales.groupBy("customer_id","customer_name","email","region").agg(F.countDistinct("order_id").alias("order_count"),F.sum("gross_sales").alias("lifetime_sales"),F.sum("quantity").alias("units_purchased"),F.max("order_date").alias("last_order_date")).withColumn("average_order_value",F.round(F.col("lifetime_sales")/F.col("order_count"),2))
+for name,df in [("daily_sales",daily),("product_performance",products),("customer_summary",customers)]:
+ df.write.format("delta").mode("overwrite").option("overwriteSchema","true").saveAsTable(f"{CATALOG}.gold.{name}")
+ print(name,df.count())
+display(daily.orderBy("order_date"))
+display(products.orderBy(F.desc("revenue")).limit(20))
+display(customers.orderBy(F.desc("lifetime_sales")).limit(20))

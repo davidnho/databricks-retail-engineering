@@ -82,3 +82,6 @@ Local tests cover pure Python validation helpers; Spark execution happens in Dat
 ## Portfolio note
 
 This is a learning and demonstration project using generated data, not a production retail system. See [docs/EXECUTION_GUIDE.md](docs/EXECUTION_GUIDE.md) for detailed setup, execution, troubleshooting, and portfolio talking points.
+
+
+Project implementation is being expanded with Databricks notebooks, data quality checks, tests, and execution documentation.
